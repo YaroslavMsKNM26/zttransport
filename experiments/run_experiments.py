@@ -320,7 +320,7 @@ def main():
     ap.add_argument("--quick", action="store_true")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    set_calendar(START_DATE)        # фіксований календар 16–20.11.2026 (пн–пт) для відтворюваності
+    set_calendar(START_DATE)        # фіксований календар 7–11.12.2026 (пн–пт) для відтворюваності
     seeds = [1] if a.quick else [1, 2, 3]
     t0 = time.time()
     REPORT.append("# Результати експериментів ZT Transport\n")

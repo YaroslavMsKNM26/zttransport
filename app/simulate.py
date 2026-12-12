@@ -26,7 +26,7 @@ from app.routing import city_graph, dijkstra, path_edges
 
 BIN = 300                      # 5 хв
 NBINS = 24 * 3600 // BIN
-START_DATE = date(2026, 11, 16)  # понеділок — фіксований календар для відтворюваних експериментів
+START_DATE = date(2026, 12, 7)  # понеділок — фіксований календар для відтворюваних експериментів
 _CAL = {"start": START_DATE}      # поточний календар (змінюється set_calendar)
 
 
