@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZT Transport — збір та обробка даних про транспорт м. Житомира</title>
+<link rel="stylesheet" href="/static/leaflet.css">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/leaflet.js"></script>
+<script src="/static/chart.umd.min.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">🚎</span> ZT Transport <small>збір та обробка даних про транспорт м. Житомира</small></div>
+  <a class="apilink" href="/docs" target="_blank">REST API (Swagger)</a>
+</header>
+<div style="padding:16px">
+  <div class="controls" id="controls">
+    <label>День <select id="day"></select></label>
+    <span class="clock" id="clock">08:15</span>
+    <input type="range" id="time" min="21600" max="82800" step="300" value="29700">
+    <button id="play">▶ Відтворити</button>
+    <span class="muted" id="status"></span>
+    <span style="flex:1"></span>
+    <label>Днів <input type="number" id="gdays" value="7" min="2" max="14" style="width:60px"></label>
+    <button id="generate">Згенерувати дані</button>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="overview" class="active">Огляд</button>
+    <button data-tab="map">Карта</button>
+    <button data-tab="transit">Громадський транспорт</button>
+    <button data-tab="traffic">Дорожній рух</button>
+    <button data-tab="taxi">Таксі</button>
+    <button data-tab="route">Маршрути</button>
+    <button data-tab="quality">Якість GPS</button>
+    <button data-tab="collect">Збір даних</button>
+    <button data-tab="eval">Оцінювання</button>
+  </nav>
+
+  <section id="tab-overview" class="tab active">
+    <div id="empty" class="card hero" style="display:none">
+      <h2>Даних ще немає</h2>
+      <p>Система змоделює роботу громадського транспорту, дорожній рух і таксі Житомира за кілька днів, збере й обробить дані, навчить моделі прогнозу. Це займає близько 30 секунд.</p>
+      <button class="big-btn" id="generate2">Згенерувати дані</button>
+    </div>
+    <div id="ov">
+      <div class="kpis" id="kpis"></div>
+      <div class="grid2">
+        <div class="card"><h4>Середня затримка громадського транспорту за годинами (тестовий день), с</h4><div class="chartbox" style="height:240px"><canvas id="chDelayHour"></canvas></div></div>
+        <div class="card"><h4>Поїздки таксі за годинами</h4><div class="chartbox" style="height:240px"><canvas id="chTaxiHour"></canvas></div></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h4>Джерела даних (журнал збору)</h4><div id="ovIngest" class="scroll" style="max-height:260px"></div></div>
+        <div class="card"><h4>Час етапів обробки, с</h4><div id="ovTimings"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-map" class="tab">
+    <div class="grid2 wide-left" style="grid-template-columns:2.2fr 1fr">
+      <div>
+        <div id="map" class="map"></div>
+        <div class="legend"><span><i style="background:#2f7d4f"></i>вільно (&gt;70 %)</span><span><i style="background:#d9b400"></i>щільно (50–70 %)</span><span><i style="background:#e67e22"></i>повільно (30–50 %)</span><span><i style="background:#c0392b"></i>затор (&lt;30 %)</span><span>⚠ — виявлений затор</span><span>● — тролейбус/автобус</span></div>
+      </div>
+      <div class="card scroll" style="max-height:600px"><h4>Транспорт на лінії</h4><div id="vehList" class="muted">—</div></div>
+    </div>
+  </section>
+
+  <section id="tab-transit" class="tab">
+    <div class="toolbar"><label>Маршрут <select id="routeSel"></select></label><span id="accInfo" class="muted"></span></div>
+    <div class="grid2">
+      <div class="card"><h4>Середня затримка за зупинками, с</h4><div class="chartbox" style="height:260px"><canvas id="chStopDelay"></canvas></div></div>
+      <div class="card"><h4>Середня затримка за годинами, с</h4><div class="chartbox" style="height:260px"><canvas id="chRouteHour"></canvas></div></div>
+    </div>
+    <div class="card">
+      <div class="toolbar" style="margin-bottom:6px"><h4 style="margin:0">Прогноз прибуття на зупинку</h4>
+        <select id="etaStop"></select><button id="etaBtn">Прогноз на поточний момент</button><span id="etaInfo" class="muted"></span></div>
+      <table id="etaTable"></table>
+    </div>
+  </section>
+
+  <section id="tab-traffic" class="tab">
+    <div class="toolbar"><label>Ланка <select id="edgeSel"></select></label><label>Метод виявлення заторів
+      <select id="jamMethod"><option value="combined">Комбінований (z + швидкість)</option><option value="zscore">Робастна z-оцінка</option><option value="rule">Порогове правило</option><option value="iforest">Isolation Forest</option></select></label></div>
+    <div class="card"><h4 id="edgeTitle">Швидкість на ланці</h4><div class="chartbox" style="height:280px"><canvas id="chEdge"></canvas></div></div>
+    <div class="card scroll" style="max-height:380px"><h4 id="jamTitle">Виявлені затори</h4><table id="jamTable"></table></div>
+  </section>
+
+  <section id="tab-taxi" class="tab">
+    <div class="kpis" id="taxiKpis"></div>
+    <div class="grid2">
+      <div class="card"><h4>Попит за годинами та середня швидкість поїздок</h4><div class="chartbox" style="height:260px"><canvas id="chTaxi"></canvas></div></div>
+      <div class="card"><h4>Замовлення за районами (звідки)</h4><div class="chartbox" style="height:260px"><canvas id="chTaxiZone"></canvas></div></div>
+    </div>
+    <div class="card scroll"><h4>Матриця кореспонденцій (район відправлення → район прибуття)</h4><table id="odTable"></table></div>
+  </section>
+
+  <section id="tab-route" class="tab">
+    <div class="toolbar">
+      <label>Звідки <select id="rFrom"></select></label><label>Куди <select id="rTo"></select></label>
+      <label>Швидкості <select id="rSpeeds"><option value="realtime">поточні (детектори)</option><option value="profile">історичний профіль</option><option value="free">вільний рух</option></select></label>
+      <button id="rBtn">Знайти маршрут</button>
+    </div>
+    <div class="grid2 wide-left" style="grid-template-columns:2fr 1fr">
+      <div id="rmap" class="map small"></div>
+      <div class="card"><h4>Результат</h4><div id="rInfo" class="muted">Оберіть точки й натисніть «Знайти маршрут».</div></div>
+    </div>
+  </section>
+
+  <section id="tab-quality" class="tab">
+    <div class="card"><h4>Порівняння методів очищення GPS (тестовий день)</h4><table id="qTable"></table></div>
+    <div class="grid2 wide-left" style="grid-template-columns:2fr 1fr">
+      <div id="qmap" class="map small"></div>
+      <div class="card"><h4>Трек рейсу <span id="qTrip"></span></h4>
+        <div class="legend" style="flex-direction:column;gap:6px"><span><i style="background:#999"></i>сирі GPS-точки</span><span><i style="background:#c0392b"></i>викиди, відкинуті фільтром Калмана</span><span><i style="background:#2f7d4f"></i>справжня траєкторія</span><span><i style="background:#2f5fd0"></i>очищений трек (гібридний метод)</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-collect" class="tab">
+    <div class="grid3">
+      <div class="card"><h4>Відкриті дані OpenStreetMap</h4><p class="muted">Реальні зупинки громадського транспорту Житомира через Overpass API (потрібен інтернет).</p><button id="osmBtn">Завантажити зупинки</button><div id="osmInfo" class="muted" style="margin-top:8px"></div></div>
+      <div class="card"><h4>Завантаження CSV</h4>
+        <form id="upForm"><label>Тип даних<select name="kind"><option value="gps">GPS-треки (AVL)</option><option value="sensors">Детектори транспорту</option><option value="taxi">Поїздки таксі</option></select></label><input type="file" name="file" accept=".csv" required><button type="submit" style="margin-top:8px">Завантажити</button></form><div id="upInfo" class="muted" style="margin-top:8px"></div></div>
+      <div class="card"><h4>Експорт розкладу</h4><p class="muted">Розклад тестового дня у стандартному форматі GTFS Static (zip).</p><a id="gtfsLink" href="#"><button type="button">Завантажити GTFS</button></a></div>
+    </div>
+    <div class="card"><h4>Зупинки OpenStreetMap на карті</h4><div id="omap" class="map small"></div></div>
+    <div class="card scroll"><h4>Журнал збору даних</h4><table id="logTable"></table></div>
+  </section>
+
+  <section id="tab-eval" class="tab">
+    <div class="grid2">
+      <div class="card"><h4>Прогноз часу прибуття (тестовий день)</h4><table id="evEta"></table><div class="chartbox" style="height:200px;margin-top:8px"><canvas id="chEta"></canvas></div></div>
+      <div class="card"><h4>Виявлення заторів (тестовий день)</h4><table id="evJam"></table><div class="chartbox" style="height:200px;margin-top:8px"><canvas id="chJam"></canvas></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h4>Оцінювання тривалості поїздки таксі</h4><table id="evTaxi"></table></div>
+      <div class="card"><h4>Пошук маршруту на графі міста (300 запитів)</h4><table id="evRoute"></table></div>
+    </div>
+  </section>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
